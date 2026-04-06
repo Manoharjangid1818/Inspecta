@@ -24,9 +24,12 @@ app.use(
   })
 );
 
+app.use(express.static('../dashboard/build'));
+
 app.get("/", (_req, res) => {
-  res.send("QA360 backend is running.");
+  res.send("QA360 backend is running at / but frontend served from /");
 });
+
 
 app.get("/health", (_req, res) => {
   res.status(200).json({ status: "ok" });
@@ -78,15 +81,32 @@ async function runTestHandler(req, res) {
 
   try {
     logs.push("Launching Chromium in headless mode...");
-    browser = await chromium.launch({ headless: true });
-    context = await browser.newContext();
+    browser = await chromium.launch({ 
+      headless: true,
+      ignoreHTTPSErrors: true 
+    });
+    context = await browser.newContext({
+      bypassCSP: true
+    });
     page = await context.newPage();
     page.setDefaultTimeout(30000);
 
     page.on("console", (msg) => {
-      const entry = `[console:${msg.type()}] ${msg.text()}`;
+      const text = msg.text();
+      const entry = `[console:${msg.type()}] ${text}`;
       logs.push(entry);
+      
       if (msg.type() === "error") {
+        // Filter non-critical errors from websites
+        if (
+          text.includes('ERR_NAME_NOT_RESOLVED') ||
+          text.includes('summary is not defined') ||
+          text.includes('GL Driver Message') ||
+          text.includes('GPU stall due to ReadPixels') ||
+          text.includes('net::ERR_')
+        ) {
+          return; // Log but don't count as error
+        }
         errors.push(entry);
       }
     });
@@ -120,7 +140,8 @@ async function runTestHandler(req, res) {
     }
 
     logs.push("Capturing screenshot...");
-    const screenshotBuffer = await page.screenshot({ fullPage: true });
+    await page.setViewportSize({ width: 1280, height: 720 });
+    const screenshotBuffer = await page.screenshot({ fullPage: false });
     const screenshotBase64 = screenshotBuffer.toString("base64");
 
     const performance = {
@@ -130,26 +151,31 @@ async function runTestHandler(req, res) {
       testedAt: new Date().toISOString(),
     };
 
-    const success = errors.length === 0;
+    const hasTitle = title && title.length > 0;
+    const isHttpSuccess = statusCode === null || statusCode < 400;
+    const success = isHttpSuccess && hasTitle;
     const output = logs.join("\n");
     const testedUrl = targetUrl;
     const time = typeof performance.totalMs === "number" ? `${performance.totalMs}ms` : "?";
-    const status = success ? "success" : "failed";
+    const status = success ? "passed" : "failed";
+
+    const numWarnings = logs.filter(l => l.includes('[console:warning]') || l.includes('[console:error]')).length;
+    const dynamicSummary = success 
+      ? `Website test passed successfully${numWarnings > 0 ? ` with ${numWarnings} warnings.` : '.'}`
+      : `Website test completed with issues (HTTP ${statusCode || 'unknown'}, ${errors.length} errors, ${title ? 'title present' : 'no title'}).`;
 
     return res.status(success ? 200 : 422).json({
       success,
       // Backward-compatible response fields for older frontend bundles.
       status,
-      message: summary,
+      message: dynamicSummary,
       testedUrl,
       time,
       output,
       logs,
       errors,
       performance,
-      summary: success
-        ? "Website test completed successfully."
-        : "Website test completed with issues.",
+      summary: dynamicSummary,
       data: {
         url: targetUrl,
         title,
@@ -188,3 +214,4 @@ app.post("/api/test", runTestHandler);
 app.post("/run-test", runTestHandler);
 
 module.exports = app;
+

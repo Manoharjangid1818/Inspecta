@@ -1,0 +1,1 @@
+global.afterAllResultsSave = () => {\n  const resultsJson = path.join('test-results', 'results.json');\n  fs.mkdirSync(path.dirname(resultsJson), { recursive: true });\n  fs.writeFileSync(resultsJson, JSON.stringify(results, null, 2));\n  console.log(`Saved ${results.length} test results to ${resultsJson}`);\n};\n\nmodule.exports = { results };

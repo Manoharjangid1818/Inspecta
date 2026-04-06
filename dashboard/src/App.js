@@ -1,10 +1,8 @@
 import { useState } from "react";
 
-// In production deployments, set REACT_APP_API_URL in Vercel environment variables.
-// This fallback is only for local dev / missing env configuration.
-const API_URL =
-  process.env.REACT_APP_API_URL ||
-  "https://qa360-saas-platform-production.up.railway.app";
+// Fly.io: Backend serves frontend at /, API at /api/test (same-origin).
+// Local dev: Uses REACT_APP_API_URL from .env (e.g. http://localhost:8080).
+const API_URL = process.env.REACT_APP_API_URL || '/';
 
 function isValidTestUrl(value) {
   const trimmed = (value || "").trim();
